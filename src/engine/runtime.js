@@ -1561,24 +1561,26 @@ class Runtime extends EventEmitter {
             }
             break;
         case BlockType.REPORTER:
-            blockInfo.branchCount = blockInfo.branchCount || 0;
-            blockJSON.output = blockInfo.allowDropAnywhere ? null : 'String'; // TODO: distinguish number & string here?
-            blockJSON.outputShape = ScratchBlocksConstants.OUTPUT_SHAPE_ROUND;
-            break;
         case BlockType.BOOLEAN:
-            blockInfo.branchCount = blockInfo.branchCount || 0;
-            blockJSON.output = 'Boolean';
-            blockJSON.outputShape = ScratchBlocksConstants.OUTPUT_SHAPE_HEXAGONAL;
-            break;
         case BlockType.ARRAY:
-            blockInfo.branchCount = blockInfo.branchCount || 0;
-            blockJSON.output = 'Array';
-            blockJSON.outputShape = ScratchBlocksConstants.OUTPUT_SHAPE_SQUARE;
-            break;
         case BlockType.OBJECT:
+            const reporterOutput = ({
+                [BlockType.REPORTER]: [
+                    blockInfo.allowDropAnywhere ? null : 'String', // TODO: distinguish number & string here?
+                    ScratchBlocksConstants.OUTPUT_SHAPE_ROUND
+                ],
+                [BlockType.BOOLEAN]: ['Boolean', ScratchBlocksConstants.OUTPUT_SHAPE_HEXAGONAL],
+                [BlockType.ARRAY]: ['Array', ScratchBlocksConstants.OUTPUT_SHAPE_SQUARE],
+                [BlockType.OBJECT]: ['Object', ScratchBlocksConstants.OUTPUT_SHAPE_PLUS]
+            })[blockInfo.blockType];
+
             blockInfo.branchCount = blockInfo.branchCount || 0;
-            blockJSON.output = 'Object';
-            blockJSON.outputShape = ScratchBlocksConstants.OUTPUT_SHAPE_PLUS;
+            blockJSON.output = reporterOutput[0];
+            blockJSON.outputShape = reporterOutput[1];
+            if (blockInfo.dualBlock) {
+                blockJSON.previousStatement = null; // null = available connection; undefined = hat
+                blockJSON.nextStatement = null; // null = available connection; undefined = terminal
+            }
             break;
         case BlockType.HAT:
         case BlockType.EVENT:
@@ -1600,6 +1602,10 @@ class Runtime extends EventEmitter {
             break;
         }
 
+        // Allow extensions to override inputsInline
+        if (Object.prototype.hasOwnProperty.call(blockInfo, 'inputsInline')) {
+            blockJSON.inputsInline = blockInfo.inputsInline;
+        }
         // Allow extensions to override outputShape
         if (blockInfo.blockShape) {
             blockJSON.outputShape = blockInfo.blockShape;
@@ -1641,25 +1647,7 @@ class Runtime extends EventEmitter {
             }
         }
 
-        if (
-            blockInfo.blockType === BlockType.REPORTER ||
-            blockInfo.blockType === BlockType.BOOLEAN ||
-            blockInfo.blockType === BlockType.ARRAY ||
-            blockInfo.blockType === BlockType.OBJECT
-        ) {
-            if (
-                !blockInfo.disableMonitor &&
-                context.inputList.length === 0 &&
-                !Object.values(blockInfo.arguments || {}).some(arg => arg.type === ArgumentType.EXPANDABLE)
-            ) {
-                blockJSON.checkboxInFlyout = true;
-            }
-        } else if (
-            blockInfo.branchIconURI || (
-                blockInfo.blockType === BlockType.LOOP &&
-                !Object.prototype.hasOwnProperty.call(blockInfo, 'branchIconURI')
-            )
-        ) {
+        if (blockInfo.branchIconURI || blockInfo.blockType === BlockType.LOOP) {
             // Add icon to the bottom right of a loop block
             blockJSON[`lastDummyAlign${outLineNum}`] = 'RIGHT';
             blockJSON[`message${outLineNum}`] = '%1';
@@ -1672,6 +1660,20 @@ class Runtime extends EventEmitter {
                 flip_rtl: true
             }];
             ++outLineNum;
+        }
+        if (
+            (
+                blockInfo.blockType === BlockType.REPORTER ||
+                blockInfo.blockType === BlockType.BOOLEAN ||
+                blockInfo.blockType === BlockType.ARRAY ||
+                blockInfo.blockType === BlockType.OBJECT
+            ) &&
+            !blockInfo.disableMonitor &&
+            !blockInfo.dualBlock &&
+            context.inputList.length === 0 &&
+            !Object.values(blockInfo.arguments || {}).some(arg => arg.type === ArgumentType.EXPANDABLE)
+        ) {
+            blockJSON.checkboxInFlyout = true;
         }
 
         const mutation = blockInfo.isDynamic ? `<mutation blockInfo="${xmlEscape(JSON.stringify(blockInfo))}"/>` : '';
